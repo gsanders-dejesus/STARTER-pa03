@@ -1,6 +1,9 @@
 // includes
 #include "NeuralNetwork.hpp"
 #include "Trace.hpp"
+#include <queue>
+#include <unordered_set>
+#include <algorithm>
 using namespace std;
 
 
@@ -9,37 +12,37 @@ using namespace std;
 
 // STUDENT TODO: IMPLEMENT
 void NeuralNetwork::eval() {
-    //stub
+   evaluating = true;
 }
 
 // STUDENT TODO: IMPLEMENT
 void NeuralNetwork::train() {
-    //stub
+    evaluating = false;
 }
 
 // STUDENT TODO: IMPLEMENT
 void NeuralNetwork::setLearningRate(double lr) {
-    //stub
+    learningRate = lr;
 }
 
 // STUDENT TODO: IMPLEMENT
 void NeuralNetwork::setInputNodeIds(std::vector<int> inputNodeIds) {
-    //stub
+    this->inputNodeIds = inputNodeIds;
 }
 
 // STUDENT TODO: IMPLEMENT
 void NeuralNetwork::setOutputNodeIds(std::vector<int> outputNodeIds) {
-    //stub
+    this->outputNodeIds = outputNodeIds;
 }
 
 // STUDENT TODO: IMPLEMENT
 vector<int> NeuralNetwork::getInputNodeIds() const {
-    return vector<int>(); //stub
+    return inputNodeIds;
 }
 
 // STUDENT TODO: IMPLEMENT
 vector<int> NeuralNetwork::getOutputNodeIds() const {
-    return vector<int>(); //stub
+    return outputNodeIds;
 }
 
 // STUDENT TODO: IMPLEMENT
@@ -55,6 +58,33 @@ vector<double> NeuralNetwork::predict(DataInstance instance) {
         return vector<double>();
     }
 
+    queue<int> q;
+    unordered_set<int> visited;
+    unordered_set<int> inputSet(inputNodeIds.begin(), inputNodeIds.end());
+
+    for(int i = 0; i<inputNodeIds.size(); i++){
+	    int id = inputNodeIds.at(i);
+	    nodes.at(id)->postActivationValue = input.at(i);
+	    q.push(id);
+	    visited.insert(id);
+    }
+
+    while(q.empty() != true){
+	    int curr = q.front();
+	    q.pop();
+	    if(inputSet.find(curr) == inputSet.end()){
+		    visitPredictNode(curr);
+	    }
+	    for(auto it = adjacencyList.at(curr).begin(); it != adjacencyList.at(curr).end(); it++){
+		    Connection c = it->second;
+		    visitPredictNeighbor(c);
+
+		    if(visited.find(c.dest) == visited.end()){
+			    visited.insert(c.dest);
+			    q.push(c.dest);
+		    }
+	    }
+    }
     // BFT implementation goes here.
     // Note: before traversal begins, each input value in `input` must be loaded into
     // the corresponding input node's postActivationValue. Input nodes are not activated —
@@ -81,7 +111,12 @@ vector<double> NeuralNetwork::predict(DataInstance instance) {
 }
 // STUDENT TODO: IMPLEMENT
 bool NeuralNetwork::contribute(double y, double p) {
-
+    
+    for(int i = 0; i<inputNodeIds.size(); i++){
+	    contribute(inputNodeIds.at(i), y, p);
+    }
+    flush();
+    return true;
     // DFT implementation goes here.
     // This function initiates the recursion by calling the recursive helper
     // starting from each input layer node.
@@ -98,6 +133,11 @@ bool NeuralNetwork::contribute(double y, double p) {
 // STUDENT TODO: IMPLEMENT
 double NeuralNetwork::contribute(int nodeId, const double& y, const double& p) {
     visitContributeStart(nodeId); // don't remove this line, used for visualization
+    
+    if(contributions.find(nodeId) != contributions.end()){
+	    return contributions.at(nodeId);
+    }
+
     // incomingContribution: the error signal returned by a recursive call on a neighbor.
     double incomingContribution = 0;
     // outgoingContribution: built up from this node's neighbors, then scaled by
@@ -113,9 +153,19 @@ double NeuralNetwork::contribute(int nodeId, const double& y, const double& p) {
         // You do not need to understand this derivation.
         outgoingContribution = -1 * ((y - p) / (p * (1 - p)));
     }
+    else{
+	for(auto it = adjacencyList.at(nodeId).begin(); it != adjacencyList.at(nodeId).end(); it++){
+		Connection& c = it->second;
+		incomingContribution = contribute(c.dest, y, p);
+		visitContributeNeighbor(c, incomingContribution, outgoingContribution);
+	}
+    }
 
+    if(find(inputNodeIds.begin(), inputNodeIds.end(), nodeId) == inputNodeIds.end()){
+	    visitContributeNode(nodeId, outgoingContribution);
+    }
     // Before returning, store outgoingContribution in the contributions map.
-
+    contributions[nodeId] = outgoingContribution;
     return outgoingContribution;
 }
 // STUDENT TODO: IMPLEMENT
@@ -130,7 +180,17 @@ bool NeuralNetwork::update() {
     // bias update: bias = bias - (learningRate * delta)
     // weight update: weight = weight - (learningRate * delta)
     // reset the delta term for each node and connection to zero.
-    
+    for(int i = 0; i<nodes.size(); i++){
+	   NodeInfo* node = nodes.at(i);
+	   node->bias = node->bias - (learningRate * node->delta);
+	   node->delta = 0;
+
+	   for(auto it = adjacencyList.at(i).begin(); it != adjacencyList.at(i).end(); it++){
+		  Connection& c = it-> second;
+		  c.weight = c.weight - (learningRate * c.delta);
+		  c.delta = 0;
+	   }
+    } 
     flush();
     return true;
     
